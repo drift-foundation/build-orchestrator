@@ -3215,6 +3215,115 @@ def promote_run(run_id: str, dest_root: Path) -> int:
     print(f"  toolchain: {snapshot_toolchain}")
     print(f"  pkgs:      {snapshot_pkgs}")
     print(f"  current:   {current_symlink} -> {current_symlink.resolve()}")
+
+    # Certification is a version bar: promotion moves the bar, and staged
+    # copies at or below it are wiped (see prune_staged). A prune failure
+    # must not fail the promotion — the snapshot is already published.
+    try:
+        print()
+        prune_staged(dest_root, apply=True)
+    except Exception as exc:  # noqa: BLE001 — hygiene is best-effort here
+        print(f"warning: prune-staged failed after promotion: {exc}",
+              file=sys.stderr)
+    return 0
+
+
+def _parse_version_key(version: str) -> Optional[tuple[int, ...]]:
+    """Numeric key for an M.N.P-style version dir name; None if unparsable."""
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except ValueError:
+        return None
+
+
+def prune_staged(dest_root: Path, *, apply: bool) -> int:
+    """Wipe staged packages at or below the certification version bar.
+
+    The bar is per-package: the version present in certified/current/pkgs
+    (the latest promoted snapshot). Staged copies <= the bar are ex-candidate
+    material — either certified (bytes retained forever in the snapshot tree)
+    or superseded — and byte-divergent staged copies of a certified version
+    are exactly the stale-shadow trap (see the drift-workflows 2026-07-31
+    incident notes). Above the bar = live prelude to a future cert: kept.
+    Packages never certified have no bar: kept, reported.
+
+    A wiped version some repo's committed lock still pins is deliberately
+    NOT reported: the reader of this report cannot act on another team's
+    lock, and the condition surfaces on its own — a below-bar pin fails
+    that team's next strict-lane build, since certified/current no longer
+    carries the version. We either wipe or we error; no advisories.
+
+    Dry-run unless ``apply``. Deletions are appended to staged/prune.log.
+    Returns 0 (or 1 when the certified tree is missing/empty — refusing to
+    treat a broken ``current`` symlink as "everything is superseded").
+    """
+    resolved = dest_root.expanduser().resolve()
+    certified_pkgs = resolved / "certified" / "current" / "pkgs"
+    staged_libs = resolved / "staged" / "libs"
+
+    if not certified_pkgs.is_dir() or not any(certified_pkgs.iterdir()):
+        print(f"error: certified pkgs root missing or empty: {certified_pkgs}",
+              file=sys.stderr)
+        print("Refusing to prune: without a certified tree there is no "
+              "version bar.", file=sys.stderr)
+        return 1
+    if not staged_libs.is_dir():
+        print(f"prune-staged: no staged packages root at {staged_libs}; "
+              f"nothing to do.")
+        return 0
+
+    # The bar: pkg -> highest certified version in current.
+    bar: dict[str, str] = {}
+    for pkg_dir in sorted(certified_pkgs.iterdir()):
+        if not pkg_dir.is_dir():
+            continue
+        versions = [d.name for d in pkg_dir.iterdir()
+                    if d.is_dir() and _parse_version_key(d.name) is not None]
+        if versions:
+            bar[pkg_dir.name] = max(versions, key=_parse_version_key)
+
+    mode = "apply" if apply else "dry-run"
+    print(f"Prune staged ({mode}; bar = certified/current):")
+    wiped: list[str] = []
+    for pkg_dir in sorted(staged_libs.iterdir()):
+        if not pkg_dir.is_dir():
+            continue
+        pkg = pkg_dir.name
+        pkg_bar = bar.get(pkg)
+        if pkg_bar is None:
+            print(f"  KEEP {pkg}/* (no bar — never certified)")
+            continue
+        bar_key = _parse_version_key(pkg_bar)
+        for version_dir in sorted(pkg_dir.iterdir()):
+            if not version_dir.is_dir():
+                continue
+            version = version_dir.name
+            version_key = _parse_version_key(version)
+            if version_key is None:
+                print(f"  KEEP {pkg}/{version} (unparsable version dir)")
+                continue
+            if version_key > bar_key:
+                print(f"  KEEP {pkg}/{version} (above bar {pkg_bar})")
+                continue
+            print(f"  WIPE {pkg}/{version} (<= bar {pkg_bar})")
+            wiped.append(f"{pkg}/{version}")
+            if apply:
+                shutil.rmtree(version_dir)
+        # Drop a package dir left empty by the wipe.
+        if apply and pkg_dir.is_dir() and not any(pkg_dir.iterdir()):
+            pkg_dir.rmdir()
+
+    if apply and wiped:
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        log_path = resolved / "staged" / "prune.log"
+        with open(log_path, "a") as log:
+            for entry in wiped:
+                log.write(f"{stamp} wiped {entry}\n")
+        print(f"  ({len(wiped)} wiped; logged to {log_path})")
+    elif not wiped:
+        print("  (nothing at or below the bar)")
+    else:
+        print(f"  ({len(wiped)} would be wiped; re-run with --apply)")
     return 0
 
 
@@ -3283,6 +3392,23 @@ def main() -> None:
              "(default: ~/opt/drift)",
     )
 
+    prune_parser = sub.add_parser(
+        "prune-staged",
+        help="Wipe staged packages at or below the certification version bar "
+             "(certified/current). Runs automatically after promote; this "
+             "command is the standalone/dry-run form.",
+    )
+    prune_parser.add_argument(
+        "--dest-root",
+        default="~/opt/drift",
+        help="Root holding certified/ and staged/ (default: ~/opt/drift)",
+    )
+    prune_parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Delete. Default is a dry-run report.",
+    )
+
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
@@ -3290,6 +3416,9 @@ def main() -> None:
 
     if args.command == "promote":
         sys.exit(promote_run(args.run_id, Path(args.dest_root)))
+
+    if args.command == "prune-staged":
+        sys.exit(prune_staged(Path(args.dest_root), apply=args.apply))
 
     # Commands below here require a valid orchestration config.
     config_path = Path(args.config)

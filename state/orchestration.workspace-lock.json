@@ -1,31 +1,35 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-07-23T13:00:56.935869+00:00",
-  "source_run_id": "20260723-120948-drift-lang-3d48b7f",
+  "updated_at": "2026-07-31T06:33:14.025960+00:00",
+  "source_run_id": "20260731-053507-drift-lang-ff1bc2b",
   "verdict": "certified",
   "changed_repos": [
-    "drift-lang"
+    "drift-lang",
+    "drift-mariadb-client",
+    "drift-net-tls",
+    "drift-web",
+    "drift-workflows"
   ],
   "repos": {
     "drift-lang": {
       "path": "../drift-lang",
-      "commit": "3d48b7f0ece3f029da620495776958f7d026ce4b"
+      "commit": "ff1bc2b24a285f54059a420e6fc10c56c15c3be6"
     },
     "drift-mariadb-client": {
       "path": "../drift-mariadb-client",
-      "commit": "46c0c0403a18c9fe85158df9dc595b34d9cf021b"
+      "commit": "ad6f61f95a56a10e7fa977c88f2a0d34102a2eec"
     },
     "drift-net-tls": {
       "path": "../drift-net-tls",
-      "commit": "3315c3ad85962cd1fa57472843dde457cb2fcc43"
+      "commit": "172c3ec799f3d26ffdc34bc428c7ad30cd7b4e3a"
     },
     "drift-web": {
       "path": "../drift-web",
-      "commit": "be5bc5ca836e28b94a0d1757d35cc5d010d57bf4"
+      "commit": "3c067222de31c020d08bb01b18ac28d0fdbfc36c"
     },
     "drift-workflows": {
       "path": "../drift-workflows",
-      "commit": "0251b247dd6ea62619151a5f6e68d463ce5b4117"
+      "commit": "609f1881ad1e28bf476b119dbe73441cbfd832d9"
     }
   }
 }

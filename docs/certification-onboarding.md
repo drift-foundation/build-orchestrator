@@ -46,7 +46,7 @@ config load rejects them. The orchestrator injects cert-suite policy itself.
 idempotent and self-cleaning. Anything it starts (a container, daemon, process)
 or allocates (a port, a temp dir) it must tear down on exit, success or failure;
 anything that was already present, it leaves untouched. Leftover state that a
-later run inherits is a defect (see §5 for the DB-fixture case).
+later run inherits is a defect (see §6 for the DB-fixture case).
 
 ---
 
@@ -74,10 +74,69 @@ artifact. The orchestrator certifies what is in the commit it checked out.
 - **Lock v2 is required**; v1 locks are rejected.
 - Staging runs against the shared packages root via the staged `drift`; the bare
   `drift deploy --dest <pkgs_root>` form is what the orchestrator expects.
+- **Staged is a prelude to a cert, not an archive.** Certification is a version
+  bar: every promotion wipes staged copies of each certified package at or
+  below its newly certified version (`orchestrate.py prune-staged`). Copies
+  above the bar (your next candidate) and never-certified packages are left
+  alone. Need a stable long-lived baseline? Pin a certified snapshot
+  (`certified/snapshots/<run-id>/`), never `staged/`.
 
 ---
 
-## 4. Author claims & trust (trust-v1)
+## 4. Dependency resolution in gates — certify is source-rebuild mode
+
+The run's package pool contains **only candidate-built packages** — it is never
+seeded with previously-certified versions. If your gates derive exact `--dep`
+pins from your committed lock, they will fail the moment any provider ships even
+a patch release, because your pinned bytes are not in the pool. This is the
+single most common onboarding mistake, and it produces a spurious **rejected**
+verdict for every consumer on every routine upstream release.
+
+The lock contract is two-lane (drift-lang's resolve-driven model):
+
+| Lane | Selector | Lock role | Version selection |
+|---|---|---|---|
+| **Strict** | default `drift build` / `drift deploy` / dev loop | authoritative — exact version + sha256 + signer equality | exactly what the lock says |
+| **Certify** | `DRIFT_CERT_MODE=certify` (orchestrator-set) | **evidence only** — drift vs. the fresh graph is logged, not failed | fresh **source-rebuild resolution** against the run pool, floating within your manifest's declared compatibility ranges |
+
+In certify mode your dependencies **float**: a provider's in-range release
+(patch bump within your `M.N` range) is picked up automatically, resolved
+against `DRIFT_RUN_SNAPSHOT` (which pins each staged package's source identity
+and bytes for the run), and your artifact certifies untouched. Re-running
+`drift prepare` to refresh your lock remains an **own-schedule** action for the
+strict lane — it is never a certification prerequisite, and the orchestrator
+will not do it for you ("no manifest edits, no lockfile edits, no `prepare`"
+during validation).
+
+Rules for your gate recipes:
+
+- **Never** feed committed-lock versions to `driftc`/`drift` as exact pins in
+  certify mode — no `--dep name@$(read from lock.json)` in a gate path.
+- Derive gate-compile dep flags from the staged toolchain (0.33.92+):
+
+  ```
+  DEP_FLAGS=$(drift lock emit --artifact <name> --source-rebuild)
+  ```
+
+  Under the standard run environment no extra flags are needed
+  (`DRIFT_RUN_SNAPSHOT` and `DRIFT_PKG_ROOT` are honored); stdout is exactly
+  the `--dep name@M.N.P` list, evidence and diagnostics go to stderr — let
+  stderr reach the run log for the evidence trail. Note the lane is selected
+  by the **flag**, not by `DRIFT_CERT_MODE`: without `--source-rebuild`,
+  `drift lock emit` keeps reading the committed lock, so key the flag off
+  `DRIFT_CERT_MODE=certify` in your recipe and your dev loop keeps strict-lane
+  behavior. (`drift build`/`drift prepare --check --source-rebuild` are the
+  same authority for full-build paths.)
+- **Do not reimplement the resolver.** Range semantics, snapshot identity
+  checks (`source_content_id` + signer kids + sha256), co-artifact overlays,
+  and trust gates are owned by drift-lang's `resolve_source_rebuild`; a private
+  copy in your repo will silently diverge from the compiler you certify with.
+- Missing `DRIFT_RUN_SNAPSHOT` in certify mode must be a hard failure in your
+  recipes, never a fallback to lock pins or to `certified/current`.
+
+---
+
+## 5. Author claims & trust (trust-v1)
 
 Every artifact carries a committed **author claim** that binds the signed
 identity to the exact source content. Before any gate runs, the orchestrator
@@ -92,7 +151,7 @@ before staging or gating.
 
 ---
 
-## 5. Declaring external capabilities — `requires`
+## 6. Declaring external capabilities — `requires`
 
 If your gates need a tool or service that is **not** a package and **not** in
 your checkout (a schema-migration tool, a database, …), declare it as a named
@@ -107,7 +166,7 @@ capability in your repo entry:
   secrets in committed config** — the platform resolves those per host.
 - The capability must be declared in the orchestrator's `capabilities` policy
   and resolved on the cert host (`cert-env.json`); if it isn't, your run is
-  **blocked** with a clear reason before staging (see §7).
+  **blocked** with a clear reason before staging (see §8).
 
 **Declare a `service:*` only for a platform-provided endpoint you *consume*.**
 A `service:*` capability means *the platform owns and provisions the endpoint,
@@ -151,7 +210,7 @@ shared instance (an instance-wide lock needlessly blocks unrelated projects).
 
 ---
 
-## 6. The `DRIFT_CERT_CAPABILITIES` contract
+## 7. The `DRIFT_CERT_CAPABILITIES` contract
 
 The orchestrator resolves your required capabilities into **one JSON document
 per run** and points your gates at it with a **single env var**:
@@ -244,7 +303,7 @@ exists to prevent.
 
 ---
 
-## 7. External requirements & blocked-run behavior
+## 8. External requirements & blocked-run behavior
 
 The orchestrator validates every required capability **before staging**:
 
@@ -265,7 +324,7 @@ host; declaring `requires` alone does not provision anything.
 
 ---
 
-## 8. Evidence & verdicts
+## 9. Evidence & verdicts
 
 Each run writes durable evidence under `build/runs/<run-id>/` — `summary.json`
 (machine-readable), `report.txt`, per-step logs, the resolved
@@ -289,6 +348,7 @@ failures back to the candidate repos that triggered the run.
 - [ ] No `--cert-suite-*` flags in any recipe.
 - [ ] `depends_on`: direct providers only; every entry is a configured repo.
 - [ ] Root `drift/manifest.json`; staging from committed source; Lock v2.
+- [ ] Gates resolve deps in source-rebuild mode under `DRIFT_CERT_MODE=certify` (lock = evidence, deps float in-range); no exact lock pins in gate compiles; no hand-rolled resolver.
 - [ ] Author claims fresh and signed with the pool identity.
 - [ ] `requires`: external tools/services declared by capability id (no host paths/secrets).
 - [ ] Gates read `DRIFT_CERT_CAPABILITIES` and adapt internally (no reliance on platform-injected per-tool env vars).

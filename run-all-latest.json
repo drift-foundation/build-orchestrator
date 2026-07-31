@@ -1,7 +1,7 @@
 {
-  "drift-lang": "3d48b7f0ece3f029da620495776958f7d026ce4b",
-  "drift-mariadb-client": "46c0c0403a18c9fe85158df9dc595b34d9cf021b",
-  "drift-net-tls": "3315c3ad85962cd1fa57472843dde457cb2fcc43",
-  "drift-web": "be5bc5ca836e28b94a0d1757d35cc5d010d57bf4",
-  "drift-workflows": "0251b247dd6ea62619151a5f6e68d463ce5b4117"
+  "drift-lang": "ff1bc2b24a285f54059a420e6fc10c56c15c3be6",
+  "drift-mariadb-client": "ad6f61f95a56a10e7fa977c88f2a0d34102a2eec",
+  "drift-net-tls": "172c3ec799f3d26ffdc34bc428c7ad30cd7b4e3a",
+  "drift-web": "3c067222de31c020d08bb01b18ac28d0fdbfc36c",
+  "drift-workflows": "609f1881ad1e28bf476b119dbe73441cbfd832d9"
 }
