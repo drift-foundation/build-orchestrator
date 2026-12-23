@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-21T02:12:06.577442+00:00",
-  "source_run_id": "20261221-014438-drift-mariadb-client-7c15e0e",
+  "updated_at": "2026-12-23T02:45:16.662293+00:00",
+  "source_run_id": "20261223-021010-drift-lang-ad6242a",
   "verdict": "certified",
   "changed_repos": [
-    "drift-mariadb-client"
+    "drift-lang"
   ],
   "repos": {
     "drift-lang": {
       "path": "../drift-lang",
-      "commit": "e6a465a5f423a20ec2d60f4f3d9a95d36983f651"
+      "commit": "ad6242a73e863c4c359a899093d928ae143f23e0"
     },
     "drift-mariadb-client": {
       "path": "../drift-mariadb-client",
